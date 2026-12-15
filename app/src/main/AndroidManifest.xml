@@ -43,6 +43,16 @@
                 <data android:scheme="file" android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <!-- 압축 파일을 블루투스 등 다른 앱으로 보내기 위한 파일 공유 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

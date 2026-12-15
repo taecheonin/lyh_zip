@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
                 pickFiles.launch(arrayOf("*/*"))
             }
         }
+        findViewById<Button>(R.id.bluetoothButton).setOnClickListener { showZipsToSend() }
         handleIntent(intent)
     }
 
@@ -288,5 +289,45 @@ class MainActivity : AppCompatActivity() {
             row.setOnClickListener(open)
             return row
         }
+    }
+
+    /** 이영훈닷컴ZIP 폴더의 압축 파일만 목록에 보여 준다. */
+    private fun showZipsToSend() {
+        withStoragePermission {
+            worker.execute {
+                val result = runCatching { ZipTools.listOutputZips(applicationContext) }
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    result.onFailure { e ->
+                        status.text = "목록을 불러올 수 없습니다: ${e.message ?: e.javaClass.simpleName}"
+                    }.onSuccess { zips ->
+                        if (zips.isEmpty()) {
+                            status.text = "보낼 압축 파일이 없습니다. 먼저 압축해 주세요."
+                        } else {
+                            pickZipsToSend(zips)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pickZipsToSend(zips: List<ZipTools.OutputZip>) {
+        val checked = BooleanArray(zips.size)
+        AlertDialog.Builder(this)
+            .setTitle("블루투스로 보낼 압축 파일")
+            .setMultiChoiceItems(zips.map { it.name }.toTypedArray(), checked) { _, which, on ->
+                checked[which] = on
+            }
+            .setPositiveButton("보내기") { _, _ ->
+                val picked = zips.filterIndexed { i, _ -> checked[i] }.map { it.uri }
+                if (picked.isEmpty()) {
+                    status.text = "고른 압축 파일이 없습니다"
+                } else {
+                    startActivity(ZipTools.bluetoothIntent(applicationContext, picked))
+                }
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 }

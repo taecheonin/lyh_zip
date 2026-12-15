@@ -1,6 +1,10 @@
 package com.taecheonin.lyhzip
 
+import android.content.ClipData
+import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -9,6 +13,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -178,6 +183,72 @@ object ZipTools {
             }
         }
     }
+
+    /** 블루투스로 보낼 수 있는 항목: 이영훈닷컴ZIP 폴더의 압축 파일(.zip)만. */
+    data class OutputZip(val name: String, val uri: Uri)
+
+    fun listOutputZips(context: Context): List<OutputZip> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) listZipsViaMediaStore(context) else listZipsViaFiles(context)
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun listZipsViaMediaStore(context: Context): List<OutputZip> {
+        val out = ArrayList<OutputZip>()
+        val projection = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME)
+        val selection = "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?"
+        val args = arrayOf("Download/$ROOT", "%.zip")
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args,
+            "${MediaStore.Downloads.DISPLAY_NAME} ASC"
+        )?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+            while (c.moveToNext()) {
+                val uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(idCol))
+                out.add(OutputZip(c.getString(nameCol), uri))
+            }
+        }
+        return out
+    }
+
+    private fun listZipsViaFiles(context: Context): List<OutputZip> {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER_NAME)
+        return dir.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".zip", ignoreCase = true) }
+            .sortedBy { it.name }
+            .map { OutputZip(it.name, FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it)) }
+    }
+
+    /**
+     * 압축 파일을 블루투스로 보내는 인텐트.
+     * 블루투스 전송 기능(com.android.bluetooth)이 있으면 바로 그쪽으로 보내고, 없으면 공유 목록을 띄운다.
+     */
+    fun bluetoothIntent(context: Context, uris: List<Uri>): Intent {
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+        }
+        intent.type = "application/zip"
+        intent.clipData = ClipData.newUri(context.contentResolver, "압축 파일", uris[0]).also { cd ->
+            uris.drop(1).forEach { cd.addItem(ClipData.Item(it)) }
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return if (isInstalled(context, BLUETOOTH_PACKAGE)) {
+            intent.setPackage(BLUETOOTH_PACKAGE)
+            intent
+        } else {
+            Intent.createChooser(intent, "압축 파일 보내기")
+        }
+    }
+
+    private fun isInstalled(context: Context, pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    private const val BLUETOOTH_PACKAGE = "com.android.bluetooth"
 
     /** Download/<relDir>/<fileName> 에 쓴다. 실제 저장된 경로(Download/...)를 돌려준다. */
     private fun writeFile(context: Context, relDir: String, fileName: String, block: (OutputStream) -> Unit): String =
