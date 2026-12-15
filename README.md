@@ -25,6 +25,22 @@
 
 ---
 
+## 화면 미리보기
+
+| 메인 화면 | 압축 파일 메뉴 |
+| --- | --- |
+| ![메인 화면](docs/images/01-main.png) | ![압축 파일 메뉴](docs/images/02-zip-menu.png) |
+
+| 압축 선택하기 (폴더·파일 체크) | 블루투스 보내기 목록 |
+| --- | --- |
+| ![압축 선택하기](docs/images/03-folder-browser.png) | ![블루투스 보내기 목록](docs/images/04-bluetooth-list.png) |
+
+| 웹 공유 관리 |
+| --- |
+| ![웹 공유 관리](docs/images/05-web-share.png) |
+
+---
+
 ## 사용 방법
 
 ### 1. 파일 꾹 누르고 공유 / 다른 앱으로 열기
