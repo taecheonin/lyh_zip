@@ -60,6 +60,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.bluetoothButton).setOnClickListener { showZipsToSend() }
+        findViewById<Button>(R.id.shareManageButton).setOnClickListener {
+            showShareManager()
+        }
         handleIntent(intent)
     }
 
@@ -319,15 +322,89 @@ class MainActivity : AppCompatActivity() {
             .setMultiChoiceItems(zips.map { it.name }.toTypedArray(), checked) { _, which, on ->
                 checked[which] = on
             }
-            .setPositiveButton("보내기") { _, _ ->
-                val picked = zips.filterIndexed { i, _ -> checked[i] }.map { it.uri }
-                if (picked.isEmpty()) {
-                    status.text = "고른 압축 파일이 없습니다"
-                } else {
-                    startActivity(ZipTools.bluetoothIntent(applicationContext, picked))
+            .setPositiveButton("블루투스 보내기") { _, _ -> sendZips(zips, checked) }
+            .setNeutralButton("웹서버로 공유") { _, _ -> shareOnWeb(zips, checked) }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    /** 고른 압축 파일을 블루투스로 보낸다. */
+    private fun sendZips(zips: List<ZipTools.OutputZip>, checked: BooleanArray) {
+        val picked = zips.filterIndexed { i, _ -> checked[i] }.map { it.uri }
+        if (picked.isEmpty()) {
+            status.text = "고른 압축 파일이 없습니다"
+            return
+        }
+        startActivity(ZipTools.bluetoothIntent(applicationContext, picked))
+    }
+
+    /** 고른 압축 파일을 웹서버로 공유하고, 공유 관리 창을 연다. */
+    private fun shareOnWeb(zips: List<ZipTools.OutputZip>, checked: BooleanArray) {
+        val picked = zips.filterIndexed { i, _ -> checked[i] }
+        if (picked.isEmpty()) {
+            status.text = "고른 압축 파일이 없습니다"
+            return
+        }
+        ShareServer.add(applicationContext, picked)
+        try {
+            ShareServer.start()
+        } catch (e: Exception) {
+            status.text = "웹서버를 시작할 수 없습니다: ${e.message ?: e.javaClass.simpleName}"
+            return
+        }
+        showShareManager()
+    }
+
+    /** 웹 공유 관리: 압축 파일 전체를 보여 주고, 체크한 것만 웹으로 공유한다. */
+    private fun showShareManager() {
+        worker.execute {
+            val result = runCatching { ZipTools.listOutputZips(applicationContext) }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                result.onFailure { e ->
+                    status.text = "목록을 불러올 수 없습니다: ${e.message ?: e.javaClass.simpleName}"
+                }.onSuccess { zips ->
+                    if (zips.isEmpty()) {
+                        status.text = "이영훈닷컴ZIP 폴더에 압축 파일이 없습니다. 먼저 압축해 주세요."
+                    } else {
+                        openShareDialog(zips)
+                    }
                 }
             }
-            .setNegativeButton("취소", null)
+        }
+    }
+
+    private fun openShareDialog(zips: List<ZipTools.OutputZip>) {
+        val nowShared = ShareServer.list().filter { it.enabled }.map { it.uri }.toSet()
+        val checked = BooleanArray(zips.size) { zips[it].uri in nowShared }
+        val ip = ShareServer.localIp()
+        val url = if (ip != null) "http://$ip:${ShareServer.PORT}/" else "폰 IP를 찾을 수 없습니다 (Wi-Fi 연결 확인)"
+        val serverState = if (ShareServer.isRunning) "서버 실행 중" else "서버 꺼짐"
+
+        AlertDialog.Builder(this)
+            .setTitle("웹 공유 ($serverState)\n$url")
+            .setMultiChoiceItems(zips.map { it.name }.toTypedArray(), checked) { _, which, on ->
+                checked[which] = on
+            }
+            .setPositiveButton("적용") { _, _ ->
+                val enabled = zips.filterIndexed { i, _ -> checked[i] }.map { it.uri }.toSet()
+                ShareServer.sync(applicationContext, zips, enabled)
+                status.text = "공유 설정을 적용했습니다 (${enabled.size}개)\n$url"
+            }
+            .setNeutralButton(if (ShareServer.isRunning) "서버 끄기" else "서버 켜기") { _, _ ->
+                if (ShareServer.isRunning) {
+                    ShareServer.stop()
+                    status.text = "웹 공유 서버를 껐습니다"
+                } else {
+                    try {
+                        ShareServer.start()
+                        status.text = "웹 공유 서버를 켰습니다\n$url"
+                    } catch (e: Exception) {
+                        status.text = "웹서버를 시작할 수 없습니다: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                }
+            }
+            .setNegativeButton("닫기", null)
             .show()
     }
 }

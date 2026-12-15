@@ -33,6 +33,13 @@
         android:layout_marginTop="12dp"
         android:text="압축파일 블루투스 보내기" />
 
+    <Button
+        android:id="@+id/shareManageButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="웹 공유 관리" />
+
     <TextView
         android:id="@+id/status"
         android:layout_width="match_parent"
